@@ -12,8 +12,8 @@ const firebaseConfig = {
   projectId: "dz-4718f",
   storageBucket: "dz-4718f.firebasestorage.app",
   messagingSenderId: "1037596723317",
-  appId: "1:1037596723317:web:b8ac2e515ce950d0f9103c",
-  measurementId: "G-G2EKHTG651"
+  appId: "1:1037596723317:web:635ec8bec49d4be3f9103c",
+  measurementId: "G-YT6K0ECF5T"
 };
 
 // Initialize Firebase
