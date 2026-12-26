@@ -1,0 +1,67 @@
+/* Kerangka: halaman masuk, sidebar, bar atas, dan susunan halaman. */
+#app { min-height: 100dvh; }
+#app > .state { min-height: 100dvh; }
+
+.auth { min-height: 100dvh; display: flex; align-items: center; justify-content: center; padding: 16px; }
+.auth-card { width: min(400px, 100%); padding: 24px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); }
+.auth-card h1 { margin-bottom: 4px; }
+.auth-card ol { padding-left: 20px; }
+.auth-card li { margin-bottom: 6px; }
+.auth-intro { color: var(--text-2); }
+
+.skip-link { position: fixed; left: 8px; top: -100px; z-index: 60; min-height: var(--tap); padding: 0 14px; background: var(--surface); border: 2px solid var(--accent); border-radius: var(--radius); }
+.skip-link:focus { top: 8px; }
+
+.app { display: grid; grid-template-columns: var(--sidebar) minmax(0, 1fr); min-height: 100dvh; }
+.sidebar { position: sticky; top: 0; height: 100dvh; overflow-y: auto; display: flex; flex-direction: column; background: var(--surface); border-right: 1px solid var(--line); }
+.brand { display: flex; flex-direction: column; min-height: var(--topbar); justify-content: center; padding: 8px 18px; border-bottom: 1px solid var(--line); }
+.brand strong { font-weight: 700; }
+.brand span { overflow: hidden; color: var(--text-2); font-size: 13px; white-space: nowrap; text-overflow: ellipsis; }
+.sidebar ul { margin: 0; padding: 8px; list-style: none; }
+.sidebar a { display: flex; align-items: center; gap: 10px; min-height: var(--tap); padding: 0 10px; border-radius: var(--radius); color: var(--text); text-decoration: none; }
+.sidebar a:hover { background: var(--surface-2); }
+.sidebar a[aria-current='page'] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.side-foot { display: none; }
+.scrim { display: none; }
+
+.main { display: flex; flex-direction: column; min-width: 0; }
+.topbar { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 8px; height: var(--topbar); padding: 0 16px; background: var(--surface); border-bottom: 1px solid var(--line); }
+.topbar h1 { flex: 1; min-width: 0; margin: 0; overflow: hidden; font-size: 17px; white-space: nowrap; text-overflow: ellipsis; }
+.topbar-actions { display: flex; align-items: center; gap: 4px; }
+.topbar-actions select { width: auto; max-width: 200px; }
+.branch-name { padding: 0 6px; overflow: hidden; color: var(--text-2); font-size: 14px; white-space: nowrap; text-overflow: ellipsis; }
+.menu-btn { display: none !important; }
+#view { width: 100%; max-width: 1280px; padding: 16px; }
+
+.page-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
+.page-head > :first-child:not(.btn) { margin-right: auto; }
+.page-head > p { margin: 0; }
+.page-head select { width: auto; }
+.panel { min-width: 0; margin-bottom: 16px; padding: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); }
+.panel > :last-child { margin-bottom: 0; }
+.panel-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+.panel-head h2 { margin: 0; }
+.two-col { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 16px; margin-bottom: 16px; }
+.two-col > .panel { margin: 0; }
+
+@media (max-width: 1023px) {
+  .app { grid-template-columns: minmax(0, 1fr); }
+  .sidebar { position: fixed; left: 0; top: 0; z-index: 40; width: min(280px, 85vw); visibility: hidden; transform: translateX(-100%); transition: transform 0.16s ease, visibility 0s linear 0.16s; }
+  .app.nav-open .sidebar { visibility: visible; transform: none; transition: transform 0.16s ease; }
+  .app.nav-open .scrim { display: block; position: fixed; inset: 0; z-index: 30; background: var(--scrim); }
+  .menu-btn { display: inline-flex !important; }
+  .topbar { padding: 0 8px; }
+}
+
+@media (max-width: 899px) {
+  .two-col { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 599px) {
+  #view { padding: 12px; }
+  .topbar { gap: 4px; }
+  .topbar-actions [data-branch], .topbar-actions [data-theme-toggle] { display: none; }
+  .side-foot { display: flex; flex-direction: column; gap: 8px; margin-top: auto; padding: 12px; border-top: 1px solid var(--line); }
+  .side-foot .branch-name { padding: 0; }
+  .panel { padding: 12px; }
+}

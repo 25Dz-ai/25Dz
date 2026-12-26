@@ -1,0 +1,65 @@
+/* Design Read: alat kerja kasir yang dipakai cepat seharian; padat, jelas, tanpa hiasan.
+   ENERGY 2, RHYTHM 2, MOTION 1. Hijau hanya untuk aksi utama dan pilihan aktif.
+   Semua pasangan teks dan latar di bawah lolos kontras WCAG AA di kedua tema. */
+@font-face { font-family: 'Plex Sans'; src: url('../fonts/plex-sans-400.woff2') format('woff2'); font-weight: 400; font-display: swap; }
+@font-face { font-family: 'Plex Sans'; src: url('../fonts/plex-sans-500.woff2') format('woff2'); font-weight: 500; font-display: swap; }
+@font-face { font-family: 'Plex Sans'; src: url('../fonts/plex-sans-600.woff2') format('woff2'); font-weight: 600; font-display: swap; }
+@font-face { font-family: 'Plex Sans'; src: url('../fonts/plex-sans-700.woff2') format('woff2'); font-weight: 700; font-display: swap; }
+@font-face { font-family: 'Plex Mono'; src: url('../fonts/plex-mono-400.woff2') format('woff2'); font-weight: 400; font-display: swap; }
+@font-face { font-family: 'Plex Mono'; src: url('../fonts/plex-mono-600.woff2') format('woff2'); font-weight: 600; font-display: swap; }
+
+:root {
+  --bg: #f4f5f3;
+  --surface: #ffffff;
+  --surface-2: #eceeea;
+  --text: #15191a;
+  --text-2: #4a5254;
+  --line: #d4d8d3;
+  --line-strong: #7d857f;
+  --accent: #0b6b45;
+  --accent-hover: #09573a;
+  --on-accent: #ffffff;
+  --accent-soft: #e2f0e9;
+  --danger: #b3261e;
+  --on-danger: #ffffff;
+  --danger-soft: #fbe9e7;
+  --warn: #8a5300;
+  --warn-soft: #fcefd6;
+  --scrim: rgb(10 14 12 / 0.5);
+
+  --radius: 6px;
+  --radius-lg: 10px;
+  --topbar: 56px;
+  --sidebar: 224px;
+  --tap: 40px;
+
+  --font: 'Plex Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --mono: 'Plex Mono', ui-monospace, 'Cascadia Mono', monospace;
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  --bg: #111413;
+  --surface: #191d1c;
+  --surface-2: #222826;
+  --text: #eef1ef;
+  --text-2: #b3bcb8;
+  --line: #2f3634;
+  --line-strong: #6b7571;
+  --accent: #4fc08d;
+  --accent-hover: #6bd0a2;
+  --on-accent: #07140e;
+  --accent-soft: #14301f;
+  --danger: #ff8a80;
+  --on-danger: #22100e;
+  --danger-soft: #361815;
+  --warn: #f0b95b;
+  --warn-soft: #33260c;
+  --scrim: rgb(0 0 0 / 0.65);
+  color-scheme: dark;
+}
+
+/* Layar sentuh dan layar sempit: area ketuk minimal 44px. */
+@media (pointer: coarse), (max-width: 899px) {
+  :root { --tap: 44px; }
+}

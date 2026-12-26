@@ -1,0 +1,356 @@
+rules_version = '2';
+// Otorisasi sisi server SMART POS.
+// WAJIB: ganti email di fungsi bootstrap() dengan email Super Admin Anda sebelum di-publish.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function uid() { return request.auth.uid; }
+    function docPath(col, id) { return /databases/$(database)/documents/$(col)/$(id); }
+    function me() { return get(docPath('users', uid())).data; }
+    function roleDoc(roleId) { return get(docPath('roles', roleId)).data; }
+    function storeSettings() { return get(docPath('settings', 'store')).data; }
+
+    // Firestore membatasi 1.000 ekspresi per tulisan. Karena itu dokumen user dan role
+    // diambil sekali lalu diteruskan sebagai argumen (u = user, r = role).
+    // Sesi lebih tua dari 30 hari harus login ulang.
+    function fresh(u) {
+      return u.active == true
+        && request.time < timestamp.value(request.auth.token.auth_time * 1000) + duration.value(30, 'd');
+    }
+    function active() { return signedIn() && fresh(me()); }
+    function isSuperDoc(u) { return u.roleId == 'superadmin' && fresh(u); }
+    function superUser() { return signedIn() && isSuperDoc(me()); }
+
+    function can(m, a) { return signedIn() && canDoc(me(), m, a); }
+    function canDoc(u, m, a) { return fresh(u) && (u.roleId == 'superadmin' || roleDoc(u.roleId).permissions[m][a] == true); }
+
+    function branchOk(u, r, b) { return r.allBranches == true || b in u.branchIds; }
+    function inBranch(b) { return inBranchDoc(me(), b); }
+    function inBranchDoc(u, b) { return u.roleId == 'superadmin' || branchOk(u, roleDoc(u.roleId), b); }
+    // Izin modul sekaligus akses cabang.
+    function canIn(m, a, b) { return signedIn() && canInDoc(me(), m, a, b); }
+    function canInDoc(u, m, a, b) { return fresh(u) && (u.roleId == 'superadmin' || roleIn(u, roleDoc(u.roleId), m, a, b)); }
+    function roleIn(u, r, m, a, b) { return r.permissions[m][a] == true && branchOk(u, r, b); }
+
+    function ownOnlyDoc(u) { return u.roleId != 'superadmin' && roleDoc(u.roleId).ownOnly == true; }
+    function ownOnly() { return ownOnlyDoc(me()); }
+    function levelDoc(u) { return u.roleId == 'superadmin' ? 100 : roleDoc(u.roleId).level; }
+    function myLevel() { return levelDoc(me()); }
+    function levelOf(roleId) { return roleId == 'superadmin' ? 100 : roleDoc(roleId).level; }
+    function bootstrap() {
+      return signedIn()
+        && request.auth.token.email.lower() == '25dz.agr@25dzpos.com'
+        && !exists(docPath('meta', 'setup'));
+    }
+    function onlyChanges(keys) { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys); }
+
+    // Super Admin boleh semua, kecuali mengubah atau menghapus audit log.
+    match /{col}/{document=**} {
+      allow read, write: if col != 'auditLogs' && superUser();
+    }
+
+    match /meta/setup {
+      allow get: if true;
+      allow create: if bootstrap();
+    }
+
+    match /users/{id} {
+      allow get: if signedIn() && (uid() == id || can('users', 'view'));
+      allow list: if can('users', 'view');
+      allow create: if bootstrap() && id == uid();
+      allow create: if can('users', 'create')
+        && request.resource.data.roleId != 'superadmin'
+        && levelOf(request.resource.data.roleId) < myLevel()
+        && (roleDoc(me().roleId).allBranches == true || me().branchIds.hasAll(request.resource.data.branchIds));
+      allow update: if can('users', 'edit') && id != uid()
+        && resource.data.roleId != 'superadmin'
+        && request.resource.data.roleId != 'superadmin'
+        && levelOf(resource.data.roleId) < myLevel()
+        && levelOf(request.resource.data.roleId) < myLevel()
+        && (roleDoc(me().roleId).allBranches == true || me().branchIds.hasAll(request.resource.data.branchIds));
+      allow update: if active() && id == uid() && onlyChanges(['name', 'updatedAt', 'lastLoginAt']);
+      allow delete: if can('users', 'delete') && id != uid()
+        && resource.data.roleId != 'superadmin'
+        && levelOf(resource.data.roleId) < myLevel();
+
+      match /logins/{loginId} {
+        allow create: if active() && id == uid() && request.resource.data.serverAt == request.time;
+        allow read: if active() && (id == uid() || can('users', 'view'));
+      }
+    }
+
+    // Dipakai untuk login memakai username. Hanya bisa diambil satu per satu, tidak bisa didaftar.
+    match /usernames/{name} {
+      allow get: if true;
+      allow create: if bootstrap() || can('users', 'create') || can('users', 'edit');
+      allow delete: if (can('users', 'edit') || can('users', 'delete'))
+        && levelOf(get(docPath('users', resource.data.uid)).data.roleId) < myLevel();
+    }
+
+    match /roles/{roleId} {
+      allow read: if active();
+      allow create: if bootstrap();
+    }
+
+    match /settings/{id} {
+      allow read: if active();
+      allow create: if bootstrap() || can('settings', 'edit');
+      allow update: if can('settings', 'edit');
+    }
+
+    match /categories/{id} {
+      allow read: if active();
+      allow create: if can('categories', 'create') || can('products', 'create');
+      allow update: if can('categories', 'edit');
+      allow delete: if can('categories', 'delete');
+    }
+
+    match /products/{id} {
+      allow read: if active();
+      allow create: if can('products', 'create');
+      allow update: if can('products', 'edit')
+        && request.resource.data.get('deletedAt', 0) == resource.data.get('deletedAt', 0);
+      allow update: if can('products', 'delete') && onlyChanges(['deletedAt', 'active', 'updatedAt']);
+    }
+
+    // Harga modal disimpan terpisah supaya kasir tidak bisa membacanya.
+    match /productCosts/{id} {
+      allow read: if can('products', 'edit') || can('products', 'create') || can('reports', 'view') || can('dashboard', 'view') || can('purchases', 'create');
+      allow create, update: if can('products', 'create') || can('products', 'edit') || can('purchases', 'edit');
+    }
+
+    match /customers/{id} {
+      allow read: if can('customers', 'view') || can('pos', 'view');
+      allow create: if can('customers', 'create')
+        && request.resource.data.points == 0
+        && request.resource.data.totalSpent == 0
+        && request.resource.data.txCount == 0
+        && (request.resource.data.get('member', 'none') == 'none' || can('customers', 'edit'));
+      // Statistik pelanggan hanya berubah bersama transaksi baru, sebesar nilai transaksinya.
+      allow update: if signedIn()
+        && onlyChanges(['points', 'totalSpent', 'txCount', 'lastTx', 'updatedAt'])
+        && request.resource.data.txCount == resource.data.txCount + 1
+        && saleUpdatesCustomer(id);
+      // Ubah data pelanggan, atau koreksi statistik saat batal/refund.
+      allow update: if signedIn() && customerStaff(me());
+      allow update: if onlyChanges(['deletedAt', 'updatedAt']) && can('customers', 'delete');
+    }
+    function customerStaff(u) {
+      return fresh(u) && (u.roleId == 'superadmin' || customerRole(roleDoc(u.roleId).permissions));
+    }
+    function customerRole(p) { return p.customers.edit == true || p.transactions.approve == true; }
+    function saleUpdatesCustomer(customerId) {
+      let ref = request.resource.data.lastTx;
+      let p = /databases/$(database)/documents/branches/$(ref.branchId)/transactions/$(ref.id);
+      let t = getAfter(p).data;
+      return !exists(p)
+        && t.cashierId == uid()
+        && t.customerId == customerId
+        && request.resource.data.totalSpent == resource.data.totalSpent + t.total
+        && request.resource.data.points == resource.data.points - t.pointsUsed + t.pointsEarned
+        && request.resource.data.points >= 0;
+    }
+
+    match /suppliers/{id} {
+      allow read: if can('suppliers', 'view') || can('purchases', 'view');
+      allow create: if can('suppliers', 'create');
+      allow update: if can('suppliers', 'edit') || can('suppliers', 'delete');
+    }
+
+    match /auditLogs/{id} {
+      allow read: if can('audit', 'view');
+      allow create: if active()
+        && request.resource.data.userId == uid()
+        && request.resource.data.serverAt == request.time;
+      // Pemulihan backup menulis ulang log lama.
+      allow create: if superUser();
+    }
+
+    match /openShifts/{id} {
+      allow read: if active() && (id == uid() || can('shifts', 'view'));
+      allow create: if can('shifts', 'create') && id == uid();
+      allow update: if can('shifts', 'approve') && id == uid();
+      allow delete: if active() && (id == uid() || can('shifts', 'approve'));
+    }
+
+    match /branches/{b} {
+      allow read: if active();
+      allow create: if bootstrap() || can('branches', 'create');
+      allow update: if can('branches', 'edit') && inBranch(b);
+      allow delete: if can('branches', 'delete');
+
+      match /stock/{key} {
+        allow read: if active() && inBranch(b);
+        // Penjualan selalu mengisi lastTxId baru; perubahan stok lain tidak pernah.
+        allow create: if signedIn() && (request.resource.data.get('lastTxId', '') != ''
+          ? saleStock(b, key, 0)
+          : canManageStock(b, me()));
+        allow update: if signedIn() && (request.resource.data.get('lastTxId', '') != resource.data.get('lastTxId', '')
+          ? onlyChanges(['qty', 'updatedAt', 'lastTxId']) && saleStock(b, key, resource.data.qty)
+          : canManageStock(b, me()));
+      }
+      function canManageStock(b, u) {
+        return fresh(u) && (u.roleId == 'superadmin' || stockRole(u, roleDoc(u.roleId), b));
+      }
+      function stockRole(u, r, b) {
+        let p = r.permissions;
+        return branchOk(u, r, b)
+          && (p.inventory.create == true || p.inventory.edit == true || p.products.create == true
+            || p.purchases.edit == true || p.transactions.approve == true);
+      }
+      // Kasir hanya bisa mengurangi stok sebesar qty pada transaksi yang dibuat bersamaan.
+      function saleStock(b, key, before) {
+        let p = /databases/$(database)/documents/branches/$(b)/transactions/$(request.resource.data.lastTxId);
+        let t = getAfter(p).data;
+        return !exists(p)
+          && t.cashierId == uid()
+          && math.abs(before - request.resource.data.qty - t.qtyByKey[key]) < 0.001;
+      }
+
+      function viewSales(b) { return signedIn() && viewSalesDoc(me(), b); }
+      function viewSalesDoc(u, b) {
+        return fresh(u) && (u.roleId == 'superadmin' || salesViewer(u, roleDoc(u.roleId), b));
+      }
+      function salesViewer(u, r, b) {
+        let p = r.permissions;
+        return branchOk(u, r, b)
+          && (p.transactions.view == true || p.reports.view == true || p.dashboard.view == true);
+      }
+
+      match /transactions/{id} {
+        allow read: if viewSales(b) && (resource == null || !ownOnly() || resource.data.cashierId == uid());
+        allow create: if canIn('pos', 'create', b) && validSale(b, id, request.resource.data, me());
+        // Melunasi transaksi yang menunggu pembayaran.
+        allow update: if resource.data.status == 'pending'
+          && request.resource.data.status == 'paid'
+          && canIn('pos', 'create', b)
+          && (resource.data.cashierId == uid() || !ownOnly())
+          && onlyChanges(['status', 'payments', 'paid', 'change', 'history', 'shiftId', 'paidAt'])
+          && request.resource.data.paid >= resource.data.total
+          && request.resource.data.change == request.resource.data.paid - resource.data.total;
+        // Pembatalan dan refund butuh izin "Setujui".
+        allow update: if request.resource.data.status in ['cancelled', 'refunded', 'partial_refund']
+          && resource.data.status in ['paid', 'pending', 'partial_refund']
+          && canIn('transactions', 'approve', b)
+          && onlyChanges(['status', 'refunded', 'history', 'cancelReason']);
+      }
+      function validSale(b, txId, t, u) {
+        let manual = t.itemDiscount + t.cartDiscount;
+        let base = t.subtotal - t.discount + t.fee;
+        let cfg = storeSettings();
+        return t.cashierId == uid()
+          && t.branchId == b
+          && t.status in ['paid', 'pending']
+          && t.serverAt == request.time
+          && t.items.size() > 0 && t.items.size() <= 200
+          && t.subtotal >= 0 && t.total >= 0 && t.fee >= 0 && t.tax >= 0
+          && t.discount == manual + t.memberDiscount + t.pointsDiscount
+          && t.discount <= t.subtotal
+          && t.total == base + (t.taxInclusive ? 0 : t.tax)
+          && (t.status == 'pending' ? t.paid == 0 : (t.paid >= t.total && t.change == t.paid - t.total))
+          && (u.roleId == 'superadmin' || validManual(t, manual, cfg, roleDoc(u.roleId).permissions.discounts))
+          && validMember(t, cfg)
+          && validTax(t, base, cfg)
+          && validPoints(txId, t, cfg);
+      }
+      function validManual(t, manual, cfg, d) {
+        return (manual == 0 || d.create == true)
+          && (d.approve == true || manual * 100 <= t.subtotal * cfg.discount.maxCashierPercent + 100);
+      }
+      function validMember(t, cfg) {
+        return t.memberDiscount == 0
+          || (t.customerId != ''
+            && (t.memberDiscount * 100 <= t.subtotal * cfg.member.gold + 100
+              || t.memberDiscount * 100 <= t.subtotal * cfg.member.silver + 100));
+      }
+      function validTax(t, base, cfg) {
+        return t.taxRate == (cfg.tax.enabled ? cfg.tax.rate : 0)
+          && (t.taxRate == 0
+            ? t.tax == 0
+            : (t.taxInclusive == cfg.tax.inclusive
+              && math.abs(t.tax * (t.taxInclusive ? 100 + t.taxRate : 100) - base * t.taxRate) <= 100 + t.taxRate));
+      }
+      function validPoints(txId, t, cfg) {
+        return cfg.loyalty.enabled
+          ? (t.pointsDiscount == t.pointsUsed * cfg.loyalty.pointValue
+            && t.pointsEarned * cfg.loyalty.spendPerPoint <= t.total
+            && (t.pointsUsed == 0 || getAfter(docPath('customers', t.customerId)).data.lastTx.id == txId))
+          : (t.pointsUsed == 0 && t.pointsDiscount == 0 && t.pointsEarned == 0);
+      }
+
+      match /refunds/{id} {
+        allow read: if viewSales(b) && (resource == null || !ownOnly() || resource.data.cashierId == uid());
+        allow create: if canIn('transactions', 'approve', b) && request.resource.data.userId == uid();
+      }
+
+      match /movements/{id} {
+        allow read: if can('inventory', 'view') && inBranch(b);
+        allow create: if signedIn() && request.resource.data.userId == uid()
+          && (request.resource.data.type == 'sale'
+            ? canIn('pos', 'create', b) || canManageStock(b, me())
+            : canManageStock(b, me()));
+      }
+
+      match /counters/{day} {
+        allow read: if active() && inBranch(b);
+        allow create: if request.resource.data.seq == 1 && active() && inBranch(b);
+        allow update: if request.resource.data.seq == resource.data.seq + 1 && active() && inBranch(b);
+      }
+
+      match /held/{id} {
+        allow read: if can('pos', 'view') && inBranch(b) && (resource == null || !ownOnly() || resource.data.cashierId == uid());
+        allow create: if can('pos', 'create') && inBranch(b) && request.resource.data.cashierId == uid();
+        allow delete: if can('pos', 'create') && inBranch(b) && (!ownOnly() || resource.data.cashierId == uid());
+      }
+
+      match /shifts/{id} {
+        allow read: if (can('shifts', 'view') || can('reports', 'view'))
+          && inBranch(b) && (resource == null || !ownOnly() || resource.data.cashierId == uid());
+        allow create: if can('shifts', 'create') && inBranch(b)
+          && request.resource.data.cashierId == uid()
+          && request.resource.data.status == 'open'
+          && getAfter(docPath('openShifts', uid())).data.shiftId == id;
+        allow update: if can('shifts', 'edit') && inBranch(b)
+          && resource.data.status == 'open'
+          && (resource.data.cashierId == uid() || can('shifts', 'approve'));
+      }
+
+      match /cash/{id} {
+        allow read: if (can('shifts', 'view') || can('reports', 'view'))
+          && inBranch(b) && (resource == null || !ownOnly() || resource.data.cashierId == uid());
+        allow create: if can('shifts', 'create') && inBranch(b)
+          && request.resource.data.userId == uid()
+          && request.resource.data.amount > 0
+          && (request.resource.data.cashierId == uid() || can('shifts', 'approve'));
+      }
+
+      match /expenses/{id} {
+        allow read: if (can('expenses', 'view') || can('reports', 'view') || can('dashboard', 'view')) && inBranch(b);
+        allow create: if (can('expenses', 'create') || (can('shifts', 'create') && request.resource.data.source == 'shift'))
+          && inBranch(b) && request.resource.data.userId == uid() && request.resource.data.amount > 0;
+        allow update: if can('expenses', 'edit') && inBranch(b)
+          && request.resource.data.get('deletedAt', 0) == resource.data.get('deletedAt', 0);
+        allow update: if can('expenses', 'delete') && inBranch(b) && onlyChanges(['deletedAt']);
+      }
+
+      match /purchaseOrders/{id} {
+        allow read: if can('purchases', 'view') && inBranch(b);
+        allow create: if can('purchases', 'create') && inBranch(b)
+          && (request.resource.data.status == 'draft' || can('purchases', 'approve'));
+        // Draf hanya bisa jadi pesanan oleh yang punya izin "Setujui".
+        allow update: if (can('purchases', 'edit') || can('purchases', 'approve')) && inBranch(b)
+          && (resource.data.status != 'draft' || request.resource.data.status in ['draft', 'cancelled'] || can('purchases', 'approve'));
+        allow delete: if can('purchases', 'delete') && inBranch(b) && resource.data.status == 'draft';
+      }
+
+      match /notifications/{id} {
+        allow read: if active() && inBranch(b);
+        allow create: if active() && inBranch(b);
+        allow update: if active() && inBranch(b)
+          && onlyChanges(['readBy'])
+          && request.resource.data.readBy.removeAll(resource.data.readBy).hasOnly([uid()]);
+      }
+    }
+  }
+}
